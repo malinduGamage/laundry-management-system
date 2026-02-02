@@ -1,0 +1,191 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// --------------------------------------
+// User & Auth
+// --------------------------------------
+
+enum Role {
+  CUSTOMER
+  ADMIN
+  EMPLOYEE
+}
+
+model User {
+  id         String   @id @default(uuid())
+  phone      String   @unique
+  email      String?  @unique
+  password   String? // Nullable for OTP-only/Guest users
+  name       String?
+  role       Role     @default(CUSTOMER)
+  isVerified Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  refreshTokens  RefreshToken[]
+  orders         Order[]
+  savedAddresses SavedAddress[]
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+}
+
+model Otp {
+  id        String   @id @default(uuid())
+  phone     String
+  otp       String
+  expiresAt DateTime
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+// --------------------------------------
+// Master Data: Catalog & Pricing
+// --------------------------------------
+
+enum PricingUnit {
+  PER_ITEM
+  PER_KG
+}
+
+model Category {
+  id          String    @id @default(uuid())
+  name        String // e.g., "Wash & Fold", "Dry Cleaning", "Iron Only"
+  description String?
+  products    Product[]
+}
+
+model Product {
+  id         String   @id @default(uuid())
+  name       String // e.g., "Men's Shirt", "Bed Sheet", "Mixed Laundry"
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id])
+
+  description String?
+  isActive    Boolean @default(true)
+
+  // Pricing
+  price      Decimal     @db.Decimal(10, 2)
+  unit       PricingUnit @default(PER_ITEM)
+  minimumQty Int         @default(1) // e.g. min 1kg
+
+  orderItems OrderItem[]
+}
+
+// --------------------------------------
+// Orders & Workflow
+// --------------------------------------
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PICKUP_SCHEDULED
+  PICKED_UP
+  IN_PROCESS
+  READY_FOR_DELIVERY
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CASH_ON_DELIVERY
+  CARD
+  WALLET
+}
+
+model Order {
+  id         String @id @default(uuid())
+  readableId String @unique // Short ID for customers (e.g. #10234)
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id])
+
+  // Snapshot of customer details for this specific order (handles "guest" scenario)
+  customerName  String
+  customerPhone String
+
+  // Order Details
+  status      OrderStatus @default(PENDING)
+  totalAmount Decimal     @default(0) @db.Decimal(10, 2)
+  weight      Float? // Total weight if applicable
+  notes       String?
+
+  // Scheduling
+  pickupDate       DateTime
+  pickupTimeSlot   String
+  deliveryDate     DateTime?
+  deliveryTimeSlot String?
+
+  // Addresses (Snapshotted)
+  pickupAddress   Json // { line1, city, lat, lng }
+  deliveryAddress Json
+
+  // Payment
+  paymentStatus PaymentStatus @default(PENDING)
+  paymentMethod PaymentMethod @default(CASH_ON_DELIVERY)
+
+  // Tracking
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items         OrderItem[]
+  statusHistory OrderStatusHistory[]
+}
+
+model OrderItem {
+  id      String @id @default(uuid())
+  orderId String
+  order   Order  @relation(fields: [orderId], references: [id])
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+
+  // Snapshots to preserve history if catalog changes
+  productName String
+  unitPrice   Decimal @db.Decimal(10, 2)
+  quantity    Int
+  totalPrice  Decimal @db.Decimal(10, 2)
+}
+
+model OrderStatusHistory {
+  id      String @id @default(uuid())
+  orderId String
+  order   Order  @relation(fields: [orderId], references: [id])
+
+  status      OrderStatus
+  description String?
+  changedById String? // ID of admin/employee who changed it
+  createdAt   DateTime    @default(now())
+}
+
+model SavedAddress {
+  id      String  @id @default(uuid())
+  userId  String
+  user    User    @relation(fields: [userId], references: [id])
+  label   String? // "Home", "Office"
+  address Json
+}
