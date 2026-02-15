@@ -2,6 +2,21 @@ import { prisma } from "../../config/db";
 import { generateTokens } from "../../utils/jwt";
 
 export const authService = {
+  sendOtp: async (phone: string) => {
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes expiry
+
+    await prisma.otp.create({
+      data: {
+        phone,
+        otp,
+        expiresAt,
+        verified: false,
+      },
+    });
+    // TODO: Integrate SMS gateway here. For now, log it.
+    console.log(`[OTP-DEV] OTP for ${phone}: ${otp}`);
+  },
   verifyOtp: async (phone: string, otp: string, name?: string) => {
     const savedOtp = await prisma.otp.findFirst({
       where: {

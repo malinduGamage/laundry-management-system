@@ -12,35 +12,15 @@ export const authController = {
     try {
       const { phone } = req.body;
 
-      if (!phone) {
-        res
-          .status(400)
-          .json({ success: false, message: "Phone number is required" });
-        return;
-      }
+      const validation = phoneNumberSchema.safeParse(phone);
 
-      const validPhone = phoneNumberSchema.safeParse(phone);
-
-      if (!validPhone.success) {
+      if (!validation.success) {
         return res
           .status(400)
-          .json({ success: false, error: validPhone.error });
+          .json({ success: false, error: validation.error });
       }
 
-      const otp = Math.floor(100000 + Math.random() * 900000).toString();
-      const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes expiry
-
-      await prisma.otp.create({
-        data: {
-          phone: validPhone.data,
-          otp,
-          expiresAt,
-          verified: false,
-        },
-      });
-
-      // TODO: Integrate SMS gateway here. For now, log it.
-      console.log(`[OTP-DEV] OTP for ${phone}: ${otp}`);
+      authService.sendOtp(validation.data);
 
       res.json({ success: true, message: "OTP sent successfully" });
     } catch (error) {
